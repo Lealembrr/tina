@@ -1,0 +1,64 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TINA | Admin Login</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main style="max-width:420px;margin:100px auto;padding:30px;">
+    <h1>TINA Administration</h1>
+    <p>Sign in to manage your products.</p>
+
+    <form id="loginForm">
+      <label>Email address</label>
+      <input id="email" type="email" required
+        style="display:block;width:100%;padding:12px;margin:10px 0 20px;">
+
+      <label>Password</label>
+      <input id="password" type="password" required
+        style="display:block;width:100%;padding:12px;margin:10px 0 20px;">
+
+      <button type="submit" style="padding:13px 25px;">
+        Sign In
+      </button>
+    </form>
+
+    <p id="message"></p>
+    <a href="index.html">Back to Store</a>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
+  <script>
+    const db = supabase.createClient(
+      window.TINA_SUPABASE_URL,
+      window.TINA_SUPABASE_PUBLISHABLE_KEY
+    );
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      const message = document.getElementById("message");
+
+      message.textContent = "Signing in...";
+
+      const { data, error } = await db.auth.signInWithPassword({
+        email,
+        password
+      });
+
+      if (error) {
+        message.textContent = error.message;
+        return;
+      }
+
+      window.location.href = "dashboard.html";
+    });
+  </script>
+</body>
+</html>

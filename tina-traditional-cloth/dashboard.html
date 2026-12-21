@@ -1,0 +1,659 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TINA Admin Dashboard</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: Arial, sans-serif;
+      background: #f5f3ee;
+      color: #293c33;
+      margin: 0;
+      padding: 25px;
+    }
+
+    main {
+      max-width: 900px;
+      margin: auto;
+    }
+
+    h1, h2 {
+      font-family: Georgia, serif;
+    }
+
+    .panel {
+      background: white;
+      padding: 24px;
+      margin: 20px 0;
+      border-radius: 8px;
+    }
+
+    input:not([type="checkbox"]),
+    textarea,
+    select {
+      display: block;
+      width: 100%;
+      padding: 12px;
+      margin: 8px 0 16px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      font: inherit;
+    }
+
+    textarea {
+      min-height: 80px;
+      resize: vertical;
+    }
+
+    label {
+      font-size: 14px;
+      font-weight: bold;
+    }
+
+    button {
+      padding: 12px 18px;
+      background: #293c33;
+      color: white;
+      border: 0;
+      border-radius: 4px;
+      cursor: pointer;
+      margin: 5px;
+    }
+
+    button:hover {
+      background: #a88953;
+    }
+
+    .product {
+      border-top: 1px solid #ddd;
+      padding: 18px 0;
+    }
+
+    .product img {
+      width: 110px;
+      height: 120px;
+      object-fit: cover;
+      display: block;
+      margin: 10px 0;
+      border-radius: 4px;
+    }
+
+    .status {
+      font-size: 13px;
+      color: #777;
+    }
+
+    .category-label {
+      display: inline-block;
+      background: #f1ece2;
+      color: #514538;
+      padding: 5px 10px;
+      border-radius: 20px;
+      font-size: 12px;
+      margin: 5px 0;
+    }
+
+    .edit-panel {
+      background: #f8f5ef;
+      padding: 18px;
+      margin-top: 15px;
+      border-radius: 6px;
+    }
+
+    .hidden {
+      display: none;
+    }
+
+    #message {
+      font-weight: bold;
+    }
+
+    .danger {
+      background: #8b3838;
+    }
+
+    @media (max-width: 600px) {
+      body {
+        padding: 12px;
+      }
+
+      .panel {
+        padding: 16px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+
+<main>
+
+  <h1>TINA Admin Dashboard</h1>
+  <p>Manage your traditional clothing collection.</p>
+
+  <button id="logout">Sign Out</button>
+
+  <section class="panel">
+
+    <h2>Add a Product</h2>
+
+    <form id="productForm">
+
+      <label>Product name (English)</label>
+      <input id="nameEn" required>
+
+      <label>Product name (Amharic)</label>
+      <input id="nameAm" required>
+
+      <label>Description (English)</label>
+      <textarea id="descEn"></textarea>
+
+      <label>Description (Amharic)</label>
+      <textarea id="descAm"></textarea>
+
+      <label>Product Category</label>
+      <select id="category" required>
+        <option value="women">Women</option>
+        <option value="men">Men</option>
+        <option value="accessories">Accessories</option>
+        <option value="wedding">Wedding</option>
+      </select>
+
+      <label>Price (ETB)</label>
+      <input id="price" type="number" min="0" step="0.01" required>
+
+      <label>Product photo (JPG, PNG or WebP)</label>
+      <input id="photo" type="file"
+        accept="image/jpeg,image/png,image/webp">
+
+      <label>
+        <input id="available" type="checkbox" checked>
+        Available for order
+      </label>
+
+      <br><br>
+
+      <label>
+        <input id="published" type="checkbox" checked>
+        Show on storefront
+      </label>
+
+      <br><br>
+
+      <button type="submit">Save Product</button>
+
+    </form>
+
+    <p id="message"></p>
+
+  </section>
+
+
+  <section class="panel">
+
+    <h2>Your Products</h2>
+
+    <div id="products">Loading products...</div>
+
+  </section>
+
+</main>
+
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+
+<script>
+
+const db = supabase.createClient(
+  window.TINA_SUPABASE_URL,
+  window.TINA_SUPABASE_PUBLISHABLE_KEY
+);
+
+let adminUser;
+
+const categoryNames = {
+  women: "Women",
+  men: "Men",
+  accessories: "Accessories",
+  wedding: "Wedding"
+};
+
+
+async function start() {
+
+  const { data: { session } } = await db.auth.getSession();
+
+  if (!session) {
+    window.location.href = "admin.html";
+    return;
+  }
+
+  adminUser = session.user;
+
+  loadProducts();
+
+}
+
+
+document.getElementById("logout").onclick = async () => {
+
+  await db.auth.signOut();
+
+  window.location.href = "admin.html";
+
+};
+
+
+// Upload a product image
+async function uploadPhoto(photo) {
+
+  if (!photo) return null;
+
+  if (photo.size > 5 * 1024 * 1024) {
+    throw new Error("Photo must be 5 MB or smaller.");
+  }
+
+  const allowedTypes = [
+    "image/jpeg",
+    "image/png",
+    "image/webp"
+  ];
+
+  if (!allowedTypes.includes(photo.type)) {
+    throw new Error("Please upload a JPG, PNG or WebP image.");
+  }
+
+  const extension = photo.name.split(".").pop().toLowerCase();
+
+  const path =
+    adminUser.id + "/" +
+    crypto.randomUUID() + "." + extension;
+
+  const { error } = await db.storage
+    .from("product-images")
+    .upload(path, photo, {
+      contentType: photo.type
+    });
+
+  if (error) throw error;
+
+  const { data } = db.storage
+    .from("product-images")
+    .getPublicUrl(path);
+
+  return data.publicUrl;
+
+}
+
+
+// ADD PRODUCT
+document.getElementById("productForm")
+.addEventListener("submit", async (e) => {
+
+  e.preventDefault();
+
+  const message = document.getElementById("message");
+
+  const saveButton = e.target.querySelector(
+    'button[type="submit"]'
+  );
+
+  saveButton.disabled = true;
+
+  try {
+
+    message.textContent = "Saving product...";
+
+    const photo = document.getElementById("photo").files[0];
+
+    const imageUrl = await uploadPhoto(photo);
+
+    const product = {
+
+      name_en: document.getElementById("nameEn").value.trim(),
+
+      name_am: document.getElementById("nameAm").value.trim(),
+
+      description_en: document.getElementById("descEn").value.trim(),
+
+      description_am: document.getElementById("descAm").value.trim(),
+
+      category: document.getElementById("category").value,
+
+      price: Number(document.getElementById("price").value),
+
+      available: document.getElementById("available").checked,
+
+      published: document.getElementById("published").checked,
+
+      owner_id: adminUser.id
+
+    };
+
+    if (imageUrl) {
+      product.image_url = imageUrl;
+    }
+
+    const { error } = await db
+      .from("products")
+      .insert(product);
+
+    if (error) throw error;
+
+    message.textContent = "Product added successfully!";
+
+    e.target.reset();
+
+    document.getElementById("available").checked = true;
+    document.getElementById("published").checked = true;
+
+    loadProducts();
+
+  } catch (error) {
+
+    message.textContent = "Error: " + error.message;
+
+  } finally {
+
+    saveButton.disabled = false;
+
+  }
+
+});
+
+
+// LOAD PRODUCTS
+async function loadProducts() {
+
+  const area = document.getElementById("products");
+
+  area.textContent = "Loading...";
+
+  const { data, error } = await db
+    .from("products")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+
+    area.textContent = "Could not load products: " + error.message;
+
+    return;
+
+  }
+
+  if (!data.length) {
+
+    area.textContent = "No products yet. Add your first product above.";
+
+    return;
+
+  }
+
+  area.innerHTML = "";
+
+  data.forEach(product => {
+
+    const item = document.createElement("div");
+
+    item.className = "product";
+
+    const title = document.createElement("h3");
+
+    title.textContent = product.name_en;
+
+    const price = document.createElement("p");
+
+    price.textContent =
+      Number(product.price).toLocaleString() + " ETB";
+
+    const category = document.createElement("span");
+
+    category.className = "category-label";
+
+    category.textContent =
+      categoryNames[product.category] || "Uncategorized";
+
+    const status = document.createElement("p");
+
+    status.className = "status";
+
+    status.textContent =
+      (product.available ? "Available" : "Sold out") +
+      " · " +
+      (product.published ? "Published" : "Hidden");
+
+    item.append(title, price, category, status);
+
+    if (product.image_url) {
+
+      const img = document.createElement("img");
+
+      img.src = product.image_url;
+
+      img.alt = product.name_en;
+
+      item.append(img);
+
+    }
+
+
+    // EDIT PRODUCT BUTTON
+    const editButton = document.createElement("button");
+
+    editButton.textContent = "Edit Product";
+
+    const editPanel = document.createElement("div");
+
+    editPanel.className = "edit-panel hidden";
+
+    const editForm = document.createElement("form");
+
+    editForm.innerHTML = `
+      <label>Product name (English)</label>
+      <input name="name_en" required>
+
+      <label>Product name (Amharic)</label>
+      <input name="name_am" required>
+
+      <label>Description (English)</label>
+      <textarea name="description_en"></textarea>
+
+      <label>Description (Amharic)</label>
+      <textarea name="description_am"></textarea>
+
+      <label>Category</label>
+      <select name="category" required>
+        <option value="women">Women</option>
+        <option value="men">Men</option>
+        <option value="accessories">Accessories</option>
+        <option value="wedding">Wedding</option>
+      </select>
+
+      <label>Price (ETB)</label>
+      <input name="price" type="number" min="0" step="0.01" required>
+
+      <label>Replace product photo (optional)</label>
+      <input name="photo" type="file"
+        accept="image/jpeg,image/png,image/webp">
+
+      <label>
+        <input name="available" type="checkbox">
+        Available for order
+      </label>
+
+      <br><br>
+
+      <label>
+        <input name="published" type="checkbox">
+        Show on storefront
+      </label>
+
+      <br><br>
+
+      <button type="submit">Save Changes</button>
+      <button type="button" class="cancel-edit">Cancel</button>
+    `;
+
+    const form = editForm;
+
+    form.elements.name_en.value = product.name_en || "";
+    form.elements.name_am.value = product.name_am || "";
+    form.elements.description_en.value = product.description_en || "";
+    form.elements.description_am.value = product.description_am || "";
+    form.elements.category.value = product.category || "women";
+    form.elements.price.value = product.price;
+    form.elements.available.checked = product.available;
+    form.elements.published.checked = product.published;
+
+    editPanel.append(editForm);
+
+    editButton.onclick = () => {
+
+      editPanel.classList.toggle("hidden");
+
+    };
+
+    form.querySelector(".cancel-edit").onclick = () => {
+
+      editPanel.classList.add("hidden");
+
+    };
+
+
+    // SAVE EDITED PRODUCT
+    editForm.addEventListener("submit", async (e) => {
+
+      e.preventDefault();
+
+      const saveEditButton = form.querySelector(
+        'button[type="submit"]'
+      );
+
+      saveEditButton.disabled = true;
+
+      try {
+
+        const updatedProduct = {
+
+          name_en: form.elements.name_en.value.trim(),
+
+          name_am: form.elements.name_am.value.trim(),
+
+          description_en: form.elements.description_en.value.trim(),
+
+          description_am: form.elements.description_am.value.trim(),
+
+          category: form.elements.category.value,
+
+          price: Number(form.elements.price.value),
+
+          available: form.elements.available.checked,
+
+          published: form.elements.published.checked
+
+        };
+
+        const newPhoto = form.elements.photo.files[0];
+
+        if (newPhoto) {
+
+          updatedProduct.image_url = await uploadPhoto(newPhoto);
+
+        }
+
+        const { error } = await db
+          .from("products")
+          .update(updatedProduct)
+          .eq("id", product.id);
+
+        if (error) throw error;
+
+        alert("Product updated successfully!");
+
+        loadProducts();
+
+      } catch (error) {
+
+        alert("Could not update product: " + error.message);
+
+      } finally {
+
+        saveEditButton.disabled = false;
+
+      }
+
+    });
+
+
+    // AVAILABILITY BUTTON
+    const toggle = document.createElement("button");
+
+    toggle.textContent =
+      product.available ? "Mark sold out" : "Mark available";
+
+    toggle.onclick = async () => {
+
+      const { error } = await db
+        .from("products")
+        .update({ available: !product.available })
+        .eq("id", product.id);
+
+      if (error) alert(error.message);
+
+      else loadProducts();
+
+    };
+
+
+    // DELETE BUTTON
+    const remove = document.createElement("button");
+
+    remove.textContent = "Delete";
+
+    remove.className = "danger";
+
+    remove.onclick = async () => {
+
+      if (!confirm("Delete this product permanently?")) return;
+
+      const { error } = await db
+        .from("products")
+        .delete()
+        .eq("id", product.id);
+
+      if (error) alert(error.message);
+
+      else loadProducts();
+
+    };
+
+
+    item.append(
+      editButton,
+      editPanel,
+      toggle,
+      remove
+    );
+
+    area.append(item);
+
+  });
+
+}
+
+
+start();
+
+</script>
+
+</body>
+</html>
